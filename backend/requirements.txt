@@ -1,0 +1,10 @@
+# Runtime dependencies.
+#
+# Deliberately short. The database layer uses Python's standard-library
+# sqlite3 driver behind a repository layer rather than an ORM, and password
+# hashing and JWT signing use hashlib/hmac from the standard library, so
+# there is no SQLAlchemy, passlib or python-jose here.
+
+fastapi>=0.115,<1.0
+uvicorn[standard]>=0.32,<1.0
+pydantic>=2.9,<3.0
