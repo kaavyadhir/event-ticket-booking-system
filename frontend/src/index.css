@@ -1,0 +1,128 @@
+@import 'tailwindcss';
+
+/*
+  Design tokens.
+
+  Tailwind v4 reads these at build time and generates the matching utility
+  classes, so `bg-surface` or `text-accent` work everywhere without a
+  separate config file. Keeping the palette in one place is what stops the
+  interface drifting into a dozen slightly different greys.
+*/
+@theme {
+  --font-sans: 'Inter', ui-sans-serif, system-ui, -apple-system, sans-serif;
+  --font-display: 'Sora', 'Inter', ui-sans-serif, system-ui, sans-serif;
+
+  /* Backgrounds, darkest first */
+  --color-canvas: #0a0a12;
+  --color-surface: #13131f;
+  --color-raised: #1b1b2b;
+  --color-hairline: #2a2a3d;
+
+  /* Text */
+  --color-ink: #ececf5;
+  --color-muted: #9b9bb4;
+  --color-faint: #6b6b85;
+
+  /* Accents */
+  --color-accent: #f5a524;
+  --color-accent-soft: #3a2a0e;
+  --color-violet: #7c5cff;
+  --color-violet-soft: #241c47;
+
+  /* Status */
+  --color-good: #2fc48d;
+  --color-good-soft: #103329;
+  --color-bad: #ff5f6d;
+  --color-bad-soft: #3a151c;
+}
+
+@layer base {
+  html {
+    scroll-behavior: smooth;
+  }
+
+  body {
+    @apply bg-canvas text-ink font-sans antialiased;
+    /* A soft radial wash stops the dark background reading as flat black. */
+    background-image:
+      radial-gradient(60rem 40rem at 12% -10%, rgb(124 92 255 / 0.14), transparent 60%),
+      radial-gradient(50rem 30rem at 95% 0%, rgb(245 165 36 / 0.1), transparent 55%);
+    background-attachment: fixed;
+  }
+
+  h1,
+  h2,
+  h3 {
+    @apply font-display tracking-tight;
+  }
+
+  /* Keyboard focus must stay obvious on every interactive element. */
+  :focus-visible {
+    @apply outline-2 outline-offset-2 outline-accent;
+  }
+}
+
+@layer components {
+  .card {
+    @apply rounded-2xl border border-hairline bg-surface/80 backdrop-blur-sm;
+  }
+
+  .field {
+    @apply w-full rounded-xl border border-hairline bg-raised px-4 py-2.5 text-ink
+           placeholder:text-faint transition
+           focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent/30;
+  }
+
+  .label {
+    @apply mb-1.5 block text-sm font-medium text-muted;
+  }
+
+  /*
+    Each button class lists its own utilities rather than @apply-ing a shared
+    `.btn`: in Tailwind v4 @apply resolves utilities, not other custom
+    classes, so chaining them silently produces nothing.
+  */
+  .btn {
+    @apply inline-flex items-center justify-center gap-2 rounded-xl px-4 py-2.5
+           text-sm font-semibold transition
+           disabled:cursor-not-allowed disabled:opacity-45;
+  }
+
+  .btn-primary {
+    @apply inline-flex items-center justify-center gap-2 rounded-xl px-4 py-2.5
+           text-sm font-semibold transition
+           disabled:cursor-not-allowed disabled:opacity-45
+           bg-accent text-canvas hover:bg-accent/90 active:scale-[0.98];
+  }
+
+  .btn-ghost {
+    @apply inline-flex items-center justify-center gap-2 rounded-xl px-4 py-2.5
+           text-sm font-semibold transition
+           disabled:cursor-not-allowed disabled:opacity-45
+           border border-hairline bg-raised text-ink
+           hover:border-faint hover:bg-hairline;
+  }
+
+  .btn-danger {
+    @apply inline-flex items-center justify-center gap-2 rounded-xl px-4 py-2.5
+           text-sm font-semibold transition
+           disabled:cursor-not-allowed disabled:opacity-45
+           border border-bad/40 bg-bad-soft text-bad hover:bg-bad/20;
+  }
+
+  .chip {
+    @apply inline-flex items-center gap-1.5 rounded-full px-2.5 py-1
+           text-xs font-semibold uppercase tracking-wide;
+  }
+}
+
+/* Respect a reader who has asked for less motion. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
