@@ -1,0 +1,239 @@
+"""Specs for the event service.
+
+This layer owns two things the repository does not: who is allowed to change
+events, and what counts as a valid event in the first place.
+"""
+
+import pytest
+
+from app.domain.errors import ConflictError, ForbiddenError, NotFoundError, ValidationError
+from app.domain.models import EventCategory, UserRole
+from app.repositories.event_repository import EventRepository, EventSearchCriteria
+from app.repositories.user_repository import UserRepository
+from app.services.event_service import EventService
+
+
+@pytest.fixture()
+def events(db) -> EventService:
+    return EventService(EventRepository(db))
+
+
+@pytest.fixture()
+def admin(db):
+    return UserRepository(db).create(
+        email="admin@example.com",
+        password_hash="scrypt$x",
+        full_name="Admin",
+        role=UserRole.ADMIN,
+    )
+
+
+@pytest.fixture()
+def customer(db):
+    return UserRepository(db).create(
+        email="kaavya@example.com",
+        password_hash="scrypt$x",
+        full_name="Kaavya",
+        role=UserRole.USER,
+    )
+
+
+VALID = {
+    "event_code": "ROCK-01",
+    "name": "Rock Night",
+    "venue": "Phoenix Arena, Pune",
+    "category": "concert",
+    "starts_at": "2030-03-01T18:30:00+05:30",
+    "ticket_price": 1499.55,
+    "seats_available": 100,
+}
+
+
+class TestCreateEvent:
+    def test_an_admin_can_create_an_event(self, events, admin):
+        event = events.create_event(admin, **VALID)
+
+        assert event.event_code == "ROCK-01"
+        assert event.category is EventCategory.CONCERT
+        assert event.seats_available == 100
+
+    def test_stores_the_price_as_integer_paise(self, events, admin):
+        event = events.create_event(admin, **VALID)
+
+        assert event.ticket_price_paise == 149_955
+
+    def test_normalises_the_start_time_to_utc(self, events, admin):
+        event = events.create_event(admin, **VALID)
+
+        assert event.starts_at == "2030-03-01T13:00:00Z"
+
+    def test_trims_surrounding_whitespace(self, events, admin):
+        event = events.create_event(admin, **{**VALID, "name": "  Rock Night  "})
+
+        assert event.name == "Rock Night"
+
+    def test_a_customer_cannot_create_an_event(self, events, customer):
+        with pytest.raises(ForbiddenError):
+            events.create_event(customer, **VALID)
+
+    def test_rejects_a_duplicate_event_code(self, events, admin):
+        events.create_event(admin, **VALID)
+
+        with pytest.raises(ConflictError) as caught:
+            events.create_event(admin, **{**VALID, "name": "Another Show"})
+
+        assert caught.value.code == "EVENT_CODE_ALREADY_EXISTS"
+
+    @pytest.mark.parametrize(
+        ("field", "value"),
+        [
+            ("event_code", ""),
+            ("event_code", "   "),
+            ("name", ""),
+            ("venue", ""),
+            ("category", "opera"),
+            ("starts_at", "not-a-date"),
+            ("starts_at", "2030-03-01"),
+            ("ticket_price", -1),
+            ("ticket_price", 10.999),
+            ("ticket_price", "free"),
+            ("seats_available", -1),
+            ("seats_available", 1.5),
+            ("seats_available", "many"),
+        ],
+    )
+    def test_rejects_invalid_details(self, events, admin, field, value):
+        with pytest.raises(ValidationError):
+            events.create_event(admin, **{**VALID, field: value})
+
+    def test_allows_a_free_event(self, events, admin):
+        event = events.create_event(admin, **{**VALID, "ticket_price": 0})
+
+        assert event.ticket_price_paise == 0
+
+    def test_allows_an_event_that_starts_with_no_seats(self, events, admin):
+        # Seats can be added later with add-seats.
+        event = events.create_event(admin, **{**VALID, "seats_available": 0})
+
+        assert event.seats_available == 0
+
+
+class TestUpdateEvent:
+    def test_an_admin_can_change_details(self, events, admin):
+        created = events.create_event(admin, **VALID)
+
+        updated = events.update_event(admin, created.id, name="Rock Night 2030")
+
+        assert updated.name == "Rock Night 2030"
+
+    def test_leaves_untouched_fields_alone(self, events, admin):
+        created = events.create_event(admin, **VALID)
+
+        updated = events.update_event(admin, created.id, name="Renamed")
+
+        assert updated.venue == created.venue
+        assert updated.ticket_price_paise == created.ticket_price_paise
+
+    def test_converts_an_updated_price_to_paise(self, events, admin):
+        created = events.create_event(admin, **VALID)
+
+        assert events.update_event(admin, created.id, ticket_price=99.5).ticket_price_paise == 9_950
+
+    def test_rejects_a_code_another_event_already_uses(self, events, admin):
+        events.create_event(admin, **VALID)
+        second = events.create_event(admin, **{**VALID, "event_code": "JAZZ-01"})
+
+        with pytest.raises(ConflictError):
+            events.update_event(admin, second.id, event_code="ROCK-01")
+
+    def test_a_customer_cannot_update_an_event(self, events, admin, customer):
+        created = events.create_event(admin, **VALID)
+
+        with pytest.raises(ForbiddenError):
+            events.update_event(customer, created.id, name="Hacked")
+
+    def test_raises_for_an_unknown_event(self, events, admin):
+        with pytest.raises(NotFoundError):
+            events.update_event(admin, 9_999, name="Nothing")
+
+    def test_rejects_an_invalid_new_value(self, events, admin):
+        created = events.create_event(admin, **VALID)
+
+        with pytest.raises(ValidationError):
+            events.update_event(admin, created.id, ticket_price=-5)
+
+
+class TestDeleteEvent:
+    def test_an_admin_can_delete_an_event(self, events, admin):
+        created = events.create_event(admin, **VALID)
+
+        events.delete_event(admin, created.id)
+
+        with pytest.raises(NotFoundError):
+            events.get_event(created.id)
+
+    def test_a_customer_cannot_delete_an_event(self, events, admin, customer):
+        created = events.create_event(admin, **VALID)
+
+        with pytest.raises(ForbiddenError):
+            events.delete_event(customer, created.id)
+
+    def test_raises_for_an_unknown_event(self, events, admin):
+        with pytest.raises(NotFoundError):
+            events.delete_event(admin, 9_999)
+
+
+class TestAddSeats:
+    def test_an_admin_can_add_seats(self, events, admin):
+        created = events.create_event(admin, **{**VALID, "seats_available": 10})
+
+        assert events.add_seats(admin, created.id, 50).seats_available == 60
+
+    def test_a_customer_cannot_add_seats(self, events, admin, customer):
+        created = events.create_event(admin, **VALID)
+
+        with pytest.raises(ForbiddenError):
+            events.add_seats(customer, created.id, 50)
+
+    @pytest.mark.parametrize("bad", [0, -5, 1.5, "fifty", None])
+    def test_rejects_a_seat_count_that_is_not_a_positive_whole_number(
+        self, events, admin, bad
+    ):
+        created = events.create_event(admin, **VALID)
+
+        with pytest.raises(ValidationError):
+            events.add_seats(admin, created.id, bad)
+
+    def test_raises_for_an_unknown_event(self, events, admin):
+        with pytest.raises(NotFoundError):
+            events.add_seats(admin, 9_999, 10)
+
+
+class TestReading:
+    def test_lists_only_upcoming_events(self, events, admin, db):
+        EventRepository(db).create(
+            event_code="PAST-01",
+            name="Last Year",
+            venue="Somewhere",
+            category=EventCategory.CONCERT,
+            starts_at="2020-01-01T10:00:00Z",
+            ticket_price_paise=1000,
+            seats_available=10,
+        )
+        upcoming = events.create_event(admin, **VALID)
+
+        assert [event.id for event in events.list_upcoming()] == [upcoming.id]
+
+    def test_search_passes_the_criteria_through(self, events, admin):
+        events.create_event(admin, **VALID)
+        events.create_event(
+            admin, **{**VALID, "event_code": "TECH-01", "name": "Tech Conference", "category": "conference"}
+        )
+
+        found = events.search(EventSearchCriteria(category=EventCategory.CONFERENCE))
+
+        assert [event.name for event in found] == ["Tech Conference"]
+
+    def test_get_event_raises_when_missing(self, events):
+        with pytest.raises(NotFoundError):
+            events.get_event(9_999)
