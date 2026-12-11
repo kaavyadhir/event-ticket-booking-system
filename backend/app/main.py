@@ -11,7 +11,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, RedirectResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app.api.routes import auth, bookings, events
@@ -84,6 +84,15 @@ def create_app() -> FastAPI:
     @app.get("/api/health", tags=["Health"], summary="Liveness check")
     def health() -> dict[str, str]:
         return {"status": "ok"}
+
+    @app.get("/", include_in_schema=False)
+    def root() -> RedirectResponse:
+        """Send anyone who opens the bare host to the API documentation.
+
+        The API itself lives under /api; landing on a 404 at the root is a
+        poor first impression for someone exploring the service.
+        """
+        return RedirectResponse(url="/docs")
 
     return app
 

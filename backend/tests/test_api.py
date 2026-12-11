@@ -485,3 +485,10 @@ class TestErrorEnvelope:
 
         assert "error" in body
         assert body["error"]["code"] == "HTTP_404"
+
+class TestRoot:
+    def test_the_bare_host_redirects_to_the_documentation(self, client):
+        response = client.get("/", follow_redirects=False)
+
+        assert response.status_code in (302, 307)
+        assert response.headers["location"] == "/docs"
