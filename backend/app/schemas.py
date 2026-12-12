@@ -69,6 +69,9 @@ class EventUpdateRequest(BaseModel):
     category: CategoryName | None = None
     starts_at: str | None = None
     ticket_price: float | None = Field(default=None, ge=0)
+    #: How big the room is. Availability is recomputed from it.
+    total_seats: int | None = Field(default=None, ge=0)
+    #: How many are still for sale. Capacity is adjusted to match.
     seats_available: int | None = Field(default=None, ge=0)
 
 
@@ -129,7 +132,12 @@ class EventResponse(BaseModel):
     category: str
     starts_at: str
     ticket_price: float
+    #: Total capacity of the event.
+    total_seats: int
+    #: Of that capacity, how many are still unsold.
     seats_available: int
+    #: Held by confirmed bookings; always total_seats - seats_available.
+    seats_booked: int
     is_sold_out: bool
     has_started: bool
 
@@ -143,7 +151,9 @@ class EventResponse(BaseModel):
             category=event.category.value,
             starts_at=event.starts_at,
             ticket_price=float(paise_to_rupees(event.ticket_price_paise)),
+            total_seats=event.total_seats,
             seats_available=event.seats_available,
+            seats_booked=event.seats_booked,
             is_sold_out=event.is_sold_out,
             has_started=has_started,
         )

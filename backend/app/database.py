@@ -47,9 +47,15 @@ SCHEMA_STATEMENTS: tuple[str, ...] = (
                            CHECK (category IN ('concert', 'conference', 'sports', 'theatre')),
         starts_at          TEXT    NOT NULL,
         ticket_price_paise INTEGER NOT NULL CHECK (ticket_price_paise >= 0),
+        total_seats        INTEGER NOT NULL CHECK (total_seats >= 0),
         seats_available    INTEGER NOT NULL CHECK (seats_available >= 0),
         created_at         TEXT    NOT NULL,
-        updated_at         TEXT    NOT NULL
+        updated_at         TEXT    NOT NULL,
+
+        -- Capacity and availability are separate facts, and this is the
+        -- relationship between them. Without it, nothing in the system can
+        -- tell a correct seat count from a mistyped one.
+        CHECK (seats_available <= total_seats)
     )
     """,
     """
@@ -98,6 +104,29 @@ def initialise_schema(connection: sqlite3.Connection) -> None:
     """
     for statement in SCHEMA_STATEMENTS:
         connection.execute(statement)
+
+    _add_total_seats_if_missing(connection)
+
+
+def _add_total_seats_if_missing(connection: sqlite3.Connection) -> None:
+    """Bring a database created before ``total_seats`` existed up to date.
+
+    Databases created from scratch already have the column and its CHECK
+    constraint. This path exists so an existing development database is not
+    silently left broken; the back-filled column takes each event's current
+    availability as its capacity, which is the only defensible guess.
+
+    SQLite cannot add a CHECK constraint to an existing table, so a migrated
+    database relies on the service layer for the invariant. A fresh one is
+    guarded at both levels.
+    """
+    columns = {row["name"] for row in connection.execute("PRAGMA table_info(events)")}
+
+    if "total_seats" in columns:
+        return
+
+    connection.execute("ALTER TABLE events ADD COLUMN total_seats INTEGER NOT NULL DEFAULT 0")
+    connection.execute("UPDATE events SET total_seats = seats_available")
 
 
 @contextmanager

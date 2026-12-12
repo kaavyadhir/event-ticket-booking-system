@@ -22,7 +22,7 @@ from app.domain.models import Event, EventCategory
 
 _COLUMNS = (
     "id, event_code, name, venue, category, starts_at,"
-    " ticket_price_paise, seats_available, created_at, updated_at"
+    " ticket_price_paise, total_seats, seats_available, created_at, updated_at"
 )
 
 #: Columns a caller is allowed to update. Whitelisting them means the column
@@ -35,6 +35,7 @@ _UPDATABLE_COLUMNS = frozenset(
         "category",
         "starts_at",
         "ticket_price_paise",
+        "total_seats",
         "seats_available",
     }
 )
@@ -51,6 +52,7 @@ def _to_event(row: sqlite3.Row) -> Event:
         category=EventCategory(row["category"]),
         starts_at=row["starts_at"],
         ticket_price_paise=row["ticket_price_paise"],
+        total_seats=row["total_seats"],
         seats_available=row["seats_available"],
         created_at=row["created_at"],
         updated_at=row["updated_at"],
@@ -179,19 +181,24 @@ class EventRepository:
         starts_at: str,
         ticket_price_paise: int,
         seats_available: int,
+        total_seats: int | None = None,
     ) -> Event:
         """Insert a new event.
+
+        A new event has sold nothing, so its capacity defaults to the seats
+        it is created with.
 
         Raises:
             ConflictError: if the event code is already taken.
         """
+        capacity = seats_available if total_seats is None else total_seats
         timestamp = to_iso(now_utc())
 
         try:
             cursor = self._connection.execute(
                 "INSERT INTO events (event_code, name, venue, category, starts_at,"
-                " ticket_price_paise, seats_available, created_at, updated_at)"
-                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                " ticket_price_paise, total_seats, seats_available, created_at,"
+                " updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (
                     event_code,
                     name,
@@ -199,6 +206,7 @@ class EventRepository:
                     EventCategory(category).value,
                     starts_at,
                     ticket_price_paise,
+                    capacity,
                     seats_available,
                     timestamp,
                     timestamp,
@@ -294,11 +302,24 @@ class EventRepository:
             raise NotFoundError("No event with that id exists.", code="EVENT_NOT_FOUND")
 
     def add_seats(self, event_id: int, seats: int) -> Event:
-        """Add capacity to an event and return its new state."""
-        self.release_seats(event_id, seats)
+        """Enlarge an event and return its new state.
+
+        Capacity and availability both rise by the same amount: the room got
+        bigger and the new seats are unsold, so the relationship between the
+        two columns is unchanged.
+        """
+        cursor = self._connection.execute(
+            "UPDATE events SET total_seats = total_seats + ?,"
+            " seats_available = seats_available + ?, updated_at = ?"
+            " WHERE id = ?",
+            (seats, seats, to_iso(now_utc()), event_id),
+        )
+
+        if cursor.rowcount == 0:
+            raise NotFoundError("No event with that id exists.", code="EVENT_NOT_FOUND")
 
         updated = self.find_by_id(event_id)
-        assert updated is not None  # release_seats raises when missing
+        assert updated is not None  # updated a moment ago
         return updated
 
     # ---------------------------------------------------------------- helpers

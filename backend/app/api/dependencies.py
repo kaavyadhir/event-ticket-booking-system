@@ -69,8 +69,10 @@ def get_auth_service(users: UserRepositoryDep, settings: SettingsDep) -> AuthSer
     )
 
 
-def get_event_service(events: EventRepositoryDep) -> EventService:
-    return EventService(events)
+def get_event_service(
+    events: EventRepositoryDep, bookings: BookingRepositoryDep
+) -> EventService:
+    return EventService(events, bookings=bookings)
 
 
 def get_booking_service(

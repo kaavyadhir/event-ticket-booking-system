@@ -34,6 +34,7 @@ def _to_joined_event(row: sqlite3.Row) -> Event:
         category=EventCategory(row["event_category"]),
         starts_at=row["event_starts_at"],
         ticket_price_paise=row["event_ticket_price_paise"],
+        total_seats=row["event_total_seats"],
         seats_available=row["event_seats_available"],
         created_at=row["event_created_at"],
         updated_at=row["event_updated_at"],
@@ -106,6 +107,7 @@ class BookingRepository:
             "       e.category           AS event_category,"
             "       e.starts_at          AS event_starts_at,"
             "       e.ticket_price_paise AS event_ticket_price_paise,"
+            "       e.total_seats        AS event_total_seats,"
             "       e.seats_available    AS event_seats_available,"
             "       e.created_at         AS event_created_at,"
             "       e.updated_at         AS event_updated_at"
@@ -117,6 +119,34 @@ class BookingRepository:
         ).fetchall()
 
         return [(_to_booking(row), _to_joined_event(row)) for row in rows]
+
+    def count_confirmed_for_event(self, event_id: int) -> int:
+        """How many confirmed bookings exist for an event.
+
+        Used to decide whether an event may be deleted: destroying bookings
+        people hold is not something an admin should be able to do by
+        accident.
+        """
+        row = self._connection.execute(
+            "SELECT COUNT(*) AS total FROM bookings WHERE event_id = ? AND status = ?",
+            (event_id, BookingStatus.CONFIRMED.value),
+        ).fetchone()
+
+        return int(row["total"])
+
+    def count_confirmed_tickets_for_event(self, event_id: int) -> int:
+        """How many tickets are held by confirmed bookings for an event.
+
+        This is the figure that makes the seat count checkable:
+        ``seats_available`` should always equal ``total_seats`` minus this.
+        """
+        row = self._connection.execute(
+            "SELECT COALESCE(SUM(tickets), 0) AS total FROM bookings"
+            " WHERE event_id = ? AND status = ?",
+            (event_id, BookingStatus.CONFIRMED.value),
+        ).fetchone()
+
+        return int(row["total"])
 
     def mark_cancelled(self, booking_id: int, cancelled_at: str | None = None) -> bool:
         """Cancel a confirmed booking.
