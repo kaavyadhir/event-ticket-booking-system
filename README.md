@@ -314,6 +314,63 @@ the suite needs neither HTTP nor mocks.
 
 ---
 
+## Deploying
+
+The application is two processes: Uvicorn serving the API, and a static build
+of the frontend. The simplest arrangement puts nginx in front, serving the
+build and proxying `/api` to Uvicorn - then `VITE_API_BASE_URL` stays unset
+and the relative `/api` path works exactly as it does in development.
+
+```bash
+# backend
+export ENVIRONMENT=production
+export JWT_SECRET="$(python -c 'import secrets; print(secrets.token_urlsafe(48))')"
+export CORS_ORIGIN="https://your-domain"      # the browser origin, exactly
+export DATABASE_PATH=/var/lib/showpass/app.db # outside the checkout
+
+python -m scripts.seed                        # once, on first boot
+uvicorn app.main:app --host 127.0.0.1 --port 8000
+```
+
+```bash
+# frontend
+npm ci && npm run build        # produces dist/, served by nginx
+```
+
+Things that will bite otherwise:
+
+- **`ENVIRONMENT=production` is a safety catch, not decoration.** With it set,
+  the app refuses to start on the default signing secret - which is published
+  in this repository, so anyone could otherwise mint an administrator token.
+- **`CORS_ORIGIN` must match the browser's origin exactly**, scheme included,
+  or every request fails in the browser while working fine from curl.
+- **Do not pass `--reload`,** and run a single worker: SQLite serialises
+  writes, and more workers buy nothing here.
+
+## Known limitations
+
+Deliberate, and worth naming rather than discovering:
+
+- **The seeded accounts are public.** The credentials are in this README and
+  on the sign-in page. That is right for a demo and wrong for anything else;
+  a real deployment would seed no accounts and create the first administrator
+  out of band.
+- **No rate limiting on sign-in.** The endpoint resists user enumeration and
+  hashes with scrypt, but nothing slows down repeated attempts. In production
+  this belongs at the edge - nginx or the load balancer - rather than in the
+  application.
+- **The access token is kept in `localStorage`,** which is readable by any
+  script that gets onto the page. The alternative, an httpOnly cookie, trades
+  that for CSRF handling and a more involved local setup. For a single-page
+  app talking to its own API, this is the usual trade; it is a trade, not an
+  oversight.
+- **SQLite is a single-writer database.** Correct here, and the booking path
+  is safe under concurrency, but a real ticketing system with simultaneous
+  on-sale traffic would want PostgreSQL. The repository layer is the only
+  thing that would change.
+
+---
+
 ## Screenshots
 
 > Add your own screenshots to `docs/screenshots/` and link them here.
