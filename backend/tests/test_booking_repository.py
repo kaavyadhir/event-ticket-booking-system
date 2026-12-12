@@ -152,3 +152,37 @@ class TestMarkCancelled:
 
     def test_reports_failure_for_an_unknown_booking(self, bookings):
         assert bookings.mark_cancelled(9_999) is False
+
+
+class TestCountConfirmedForEvent:
+    def test_counts_only_confirmed_bookings(self, bookings, user, other_user, event):
+        bookings.create(
+            user_id=user.id, event_id=event.id, tickets=2, total_price_paise=299_910
+        )
+        second = bookings.create(
+            user_id=other_user.id, event_id=event.id, tickets=1, total_price_paise=149_955
+        )
+        bookings.mark_cancelled(second.id)
+
+        assert bookings.count_confirmed_for_event(event.id) == 1
+
+    def test_is_zero_when_there_are_no_bookings(self, bookings, event):
+        assert bookings.count_confirmed_for_event(event.id) == 0
+
+
+class TestCountConfirmedTicketsForEvent:
+    def test_sums_the_tickets_of_confirmed_bookings_only(
+        self, bookings, user, other_user, event
+    ):
+        bookings.create(
+            user_id=user.id, event_id=event.id, tickets=3, total_price_paise=449_865
+        )
+        cancelled = bookings.create(
+            user_id=other_user.id, event_id=event.id, tickets=5, total_price_paise=749_775
+        )
+        bookings.mark_cancelled(cancelled.id)
+
+        assert bookings.count_confirmed_tickets_for_event(event.id) == 3
+
+    def test_is_zero_when_nothing_is_booked(self, bookings, event):
+        assert bookings.count_confirmed_tickets_for_event(event.id) == 0

@@ -8,14 +8,20 @@ import pytest
 
 from app.domain.errors import ConflictError, ForbiddenError, NotFoundError, ValidationError
 from app.domain.models import EventCategory, UserRole
+from app.repositories.booking_repository import BookingRepository
 from app.repositories.event_repository import EventRepository, EventSearchCriteria
 from app.repositories.user_repository import UserRepository
 from app.services.event_service import EventService
 
 
 @pytest.fixture()
-def events(db) -> EventService:
-    return EventService(EventRepository(db))
+def bookings(db) -> BookingRepository:
+    return BookingRepository(db)
+
+
+@pytest.fixture()
+def events(db, bookings) -> EventService:
+    return EventService(EventRepository(db), bookings=bookings)
 
 
 @pytest.fixture()
@@ -156,6 +162,62 @@ class TestUpdateEvent:
         with pytest.raises(NotFoundError):
             events.update_event(admin, 9_999, name="Nothing")
 
+    def test_changing_capacity_recomputes_what_is_available(
+        self, events, admin, customer, bookings
+    ):
+        # 100 seats, 30 booked, capacity raised to 150 -> 120 free.
+        created = events.create_event(admin, **{**VALID, "seats_available": 100})
+        bookings.create(
+            user_id=customer.id, event_id=created.id, tickets=30, total_price_paise=1
+        )
+        events.update_event(admin, created.id, seats_available=70)  # keep it honest
+
+        updated = events.update_event(admin, created.id, total_seats=150)
+
+        assert updated.total_seats == 150
+        assert updated.seats_available == 120
+        assert updated.seats_booked == 30
+
+    def test_refuses_a_capacity_below_what_is_already_booked(
+        self, events, admin, customer, bookings
+    ):
+        created = events.create_event(admin, **{**VALID, "seats_available": 100})
+        bookings.create(
+            user_id=customer.id, event_id=created.id, tickets=30, total_price_paise=1
+        )
+
+        with pytest.raises(ConflictError) as caught:
+            events.update_event(admin, created.id, total_seats=20)
+
+        assert caught.value.code == "CAPACITY_BELOW_BOOKINGS"
+
+    def test_setting_availability_adjusts_capacity_to_match(
+        self, events, admin, customer, bookings
+    ):
+        # An admin who says "10 seats free" with 30 booked means a 40-seat room.
+        created = events.create_event(admin, **{**VALID, "seats_available": 100})
+        bookings.create(
+            user_id=customer.id, event_id=created.id, tickets=30, total_price_paise=1
+        )
+
+        updated = events.update_event(admin, created.id, seats_available=10)
+
+        assert updated.seats_available == 10
+        assert updated.total_seats == 40
+        assert updated.seats_booked == 30
+
+    def test_the_invariant_holds_after_every_update(
+        self, events, admin, customer, bookings
+    ):
+        created = events.create_event(admin, **{**VALID, "seats_available": 100})
+        bookings.create(
+            user_id=customer.id, event_id=created.id, tickets=12, total_price_paise=1
+        )
+
+        for change in ({"total_seats": 200}, {"seats_available": 5}, {"total_seats": 60}):
+            updated = events.update_event(admin, created.id, **change)
+            assert updated.seats_available == updated.total_seats - 12
+
     def test_rejects_an_invalid_new_value(self, events, admin):
         created = events.create_event(admin, **VALID)
 
@@ -181,6 +243,58 @@ class TestDeleteEvent:
     def test_raises_for_an_unknown_event(self, events, admin):
         with pytest.raises(NotFoundError):
             events.delete_event(admin, 9_999)
+
+    def test_refuses_to_delete_an_event_that_has_confirmed_bookings(
+        self, events, admin, customer, bookings
+    ):
+        # Deleting would cascade and destroy the bookings. People have paid
+        # for those; losing them silently is not an acceptable outcome.
+        created = events.create_event(admin, **VALID)
+        bookings.create(
+            user_id=customer.id,
+            event_id=created.id,
+            tickets=2,
+            total_price_paise=299_910,
+        )
+
+        with pytest.raises(ConflictError) as caught:
+            events.delete_event(admin, created.id)
+
+        assert caught.value.code == "EVENT_HAS_BOOKINGS"
+
+    def test_the_event_and_its_bookings_survive_a_refused_delete(
+        self, events, admin, customer, bookings
+    ):
+        created = events.create_event(admin, **VALID)
+        booking = bookings.create(
+            user_id=customer.id,
+            event_id=created.id,
+            tickets=2,
+            total_price_paise=299_910,
+        )
+
+        with pytest.raises(ConflictError):
+            events.delete_event(admin, created.id)
+
+        assert events.get_event(created.id).id == created.id
+        assert bookings.find_by_id(booking.id) is not None
+
+    def test_allows_deletion_once_every_booking_is_cancelled(
+        self, events, admin, customer, bookings
+    ):
+        created = events.create_event(admin, **VALID)
+        booking = bookings.create(
+            user_id=customer.id,
+            event_id=created.id,
+            tickets=2,
+            total_price_paise=299_910,
+        )
+        bookings.mark_cancelled(booking.id)
+
+        events.delete_event(admin, created.id)
+
+        with pytest.raises(NotFoundError):
+            events.get_event(created.id)
 
 
 class TestAddSeats:

@@ -51,6 +51,12 @@ class TestCreate:
         assert event.ticket_price_paise == 149_955
         assert event.seats_available == 100
 
+    def test_capacity_starts_equal_to_availability(self, make_event):
+        event = make_event(seats_available=250)
+
+        assert event.total_seats == 250
+        assert event.seats_booked == 0
+
     def test_rejects_a_duplicate_event_code(self, make_event):
         make_event(event_code="ROCK-01")
 
@@ -252,6 +258,15 @@ class TestSeatMovements:
         assert events.reserve_seats(created.id, 3) is True
         assert events.find_by_id(created.id).seats_available == 7
 
+    def test_reserve_seats_leaves_capacity_alone(self, events, make_event):
+        created = make_event(seats_available=10)
+
+        events.reserve_seats(created.id, 3)
+        reloaded = events.find_by_id(created.id)
+
+        assert reloaded.total_seats == 10
+        assert reloaded.seats_booked == 3
+
     def test_reserve_seats_refuses_to_oversell(self, events, make_event):
         created = make_event(seats_available=2)
 
@@ -286,10 +301,17 @@ class TestSeatMovements:
 
         assert events.find_by_id(created.id).seats_available == 10
 
-    def test_add_seats_increases_the_count(self, events, make_event):
+    def test_add_seats_increases_capacity_and_availability_together(
+        self, events, make_event
+    ):
         created = make_event(seats_available=10)
+        events.reserve_seats(created.id, 4)
 
-        assert events.add_seats(created.id, 50).seats_available == 60
+        updated = events.add_seats(created.id, 50)
+
+        assert updated.total_seats == 60
+        assert updated.seats_available == 56
+        assert updated.seats_booked == 4
 
     def test_add_seats_raises_for_an_unknown_event(self, events):
         with pytest.raises(NotFoundError):

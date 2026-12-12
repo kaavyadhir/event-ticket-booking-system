@@ -29,11 +29,11 @@ def insert_user(conn, email="kaavya@example.com", role="USER"):
     )
 
 
-def insert_event(conn, code="ROCK-01", seats=100, category="concert"):
+def insert_event(conn, code="ROCK-01", seats=100, category="concert", total=None):
     conn.execute(
         "INSERT INTO events (event_code, name, venue, category, starts_at,"
-        " ticket_price_paise, seats_available, created_at, updated_at)"
-        " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        " ticket_price_paise, total_seats, seats_available, created_at, updated_at)"
+        " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         (
             code,
             "Rock Night",
@@ -41,6 +41,7 @@ def insert_event(conn, code="ROCK-01", seats=100, category="concert"):
             category,
             "2027-03-01T13:00:00Z",
             149_955,
+            seats if total is None else total,
             seats,
             "2026-12-11T00:00:00Z",
             "2026-12-11T00:00:00Z",
@@ -120,6 +121,12 @@ class TestEventConstraints:
     def test_rejects_an_unknown_category(self, conn):
         with pytest.raises(sqlite3.IntegrityError):
             insert_event(conn, category="opera")
+
+    def test_refuses_to_let_availability_exceed_capacity(self, conn):
+        # The schema is the last line of defence for
+        # seats_available <= total_seats.
+        with pytest.raises(sqlite3.IntegrityError):
+            insert_event(conn, seats=20, total=10)
 
     def test_refuses_to_let_seats_go_negative(self, conn):
         # The last line of defence behind the booking service.

@@ -264,6 +264,57 @@ class TestEventManagement:
         assert response.json()["name"] == "Rock Night 2030"
         assert response.json()["venue"] == created["venue"]
 
+    def test_refuses_to_delete_an_event_with_confirmed_bookings(
+        self, client, admin_token, user_token
+    ):
+        event = create_event(client, admin_token)
+        client.post(
+            f"/api/events/{event['id']}/book",
+            json={"tickets": 1},
+            headers=auth(user_token),
+        )
+
+        response = client.delete(f"/api/events/{event['id']}", headers=auth(admin_token))
+
+        assert response.status_code == 409
+        assert response.json()["error"]["code"] == "EVENT_HAS_BOOKINGS"
+        assert client.get(
+            f"/api/events/{event['id']}", headers=auth(admin_token)
+        ).status_code == 200
+
+    def test_reports_capacity_alongside_availability(self, client, admin_token, user_token):
+        event = create_event(client, admin_token, seats_available=10)
+        client.post(
+            f"/api/events/{event['id']}/book",
+            json={"tickets": 3},
+            headers=auth(user_token),
+        )
+
+        body = client.get(f"/api/events/{event['id']}", headers=auth(admin_token)).json()
+
+        assert body["total_seats"] == 10
+        assert body["seats_available"] == 7
+        assert body["seats_booked"] == 3
+
+    def test_refuses_a_capacity_below_what_is_booked(
+        self, client, admin_token, user_token
+    ):
+        event = create_event(client, admin_token, seats_available=10)
+        client.post(
+            f"/api/events/{event['id']}/book",
+            json={"tickets": 6},
+            headers=auth(user_token),
+        )
+
+        response = client.put(
+            f"/api/events/{event['id']}",
+            json={"total_seats": 4},
+            headers=auth(admin_token),
+        )
+
+        assert response.status_code == 409
+        assert response.json()["error"]["code"] == "CAPACITY_BELOW_BOOKINGS"
+
     def test_an_admin_can_delete_an_event(self, client, admin_token):
         created = create_event(client, admin_token)
 
