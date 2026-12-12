@@ -13,7 +13,7 @@ The service answers two questions the repository deliberately does not:
 
 from typing import Any
 
-from app.domain.clock import parse_iso, to_iso
+from app.domain.clock import is_past, parse_iso, to_iso
 from app.domain.errors import ConflictError, ForbiddenError, NotFoundError, ValidationError
 from app.domain.models import Event, EventCategory, User
 from app.domain.money import rupees_to_paise
@@ -99,6 +99,7 @@ class EventService:
             ConflictError: if the new event code belongs to another event.
         """
         self._require_admin(actor)
+        existing = self.get_event(event_id)
 
         validated: dict[str, Any] = {}
 
@@ -115,7 +116,9 @@ class EventService:
         if "category" in changes:
             validated["category"] = _valid_category(changes["category"])
         if "starts_at" in changes:
-            validated["starts_at"] = _valid_start_time(changes["starts_at"])
+            validated["starts_at"] = _valid_start_time(
+                changes["starts_at"], previous=existing.starts_at
+            )
         if "ticket_price" in changes:
             validated["ticket_price_paise"] = _valid_price(changes["ticket_price"])
 
@@ -137,10 +140,6 @@ class EventService:
                 f"Unknown field(s): {', '.join(sorted(unknown))}.",
                 details=[{"field": name, "message": "is not a field of an event."} for name in sorted(unknown)],
             )
-
-        # Confirm the event exists even when there is nothing to change, so
-        # the caller gets a 404 rather than a silent success.
-        self.get_event(event_id)
 
         return self._events.update(event_id, **validated)
 
@@ -282,14 +281,31 @@ def _valid_category(value: Any) -> EventCategory:
         ) from exc
 
 
-def _valid_start_time(value: Any) -> str:
-    """Normalise the start time to the canonical UTC string.
+def _valid_start_time(value: Any, previous: str | None = None) -> str:
+    """Normalise the start time, and refuse to schedule into the past.
 
-    Note: an event in the past is allowed here. The brief's rule about past
-    events applies to *booking* them, and refusing to store one would make it
-    impossible to keep a historical catalogue.
+    An event that has already happened cannot be scheduled, so creating one
+    is rejected outright.
+
+    ``previous`` makes editing an old event possible. The admin form posts
+    every field, including the date it loaded, so re-sending an unchanged
+    past date must not be read as a request to move the event there. Only a
+    genuine *change* to a past date is refused.
     """
-    return to_iso(parse_iso(value, field="starts_at"))
+    normalised = to_iso(parse_iso(value, field="starts_at"))
+
+    if previous is not None and normalised == previous:
+        return normalised
+
+    if is_past(normalised):
+        raise ValidationError(
+            "starts_at must be in the future; an event cannot be scheduled "
+            "for a date that has already passed.",
+            code="EVENT_STARTS_IN_PAST",
+            details={"field": "starts_at"},
+        )
+
+    return normalised
 
 
 def _valid_price(value: Any) -> int:

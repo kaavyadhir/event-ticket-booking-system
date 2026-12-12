@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 
-import { Alert, EmptyState, PageLoader } from '../components/ui';
+import { ConfirmDialog, NumberPromptDialog } from '../components/Dialog';
+import { Alert, EmptyState, PageLoader, Spinner } from '../components/ui';
 import { api, ApiError, localInputToIso } from '../lib/api';
 import {
   CATEGORY_STYLES,
@@ -33,6 +34,7 @@ const BLANK_FORM: FormState = {
 export default function AdminEventsPage() {
   const [events, setEvents] = useState<EventSummary[]>([]);
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
@@ -40,16 +42,29 @@ export default function AdminEventsPage() {
   const [editingId, setEditingId] = useState<number | null>(null);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState(false);
-  const [workingId, setWorkingId] = useState<number | null>(null);
 
-  const load = useCallback(async () => {
-    setLoading(true);
+  // Which row is mid-action, and what it is doing - so the button can say so.
+  const [working, setWorking] = useState<{ id: number; what: 'seats' | 'delete' } | null>(
+    null,
+  );
+  const [pendingSeats, setPendingSeats] = useState<EventSummary | null>(null);
+  const [pendingDelete, setPendingDelete] = useState<EventSummary | null>(null);
+
+  /**
+   * `quiet` refreshes the list without tearing the page down to a spinner.
+   * A full loader after every small action makes the screen flash.
+   */
+  const load = useCallback(async (quiet = false) => {
+    if (quiet) setRefreshing(true);
+    else setLoading(true);
+
     try {
       setEvents(await api.listAllEvents());
     } catch (caught) {
       setError(caught instanceof ApiError ? caught.message : 'Could not load events.');
     } finally {
       setLoading(false);
+      setRefreshing(false);
     }
   }, []);
 
@@ -124,7 +139,7 @@ export default function AdminEventsPage() {
         setNotice(`Updated "${payload.name}".`);
       }
       stopEditing();
-      await load();
+      await load(true);
     } catch (caught) {
       reportFailure(caught, 'Could not save the event.');
     } finally {
@@ -132,48 +147,48 @@ export default function AdminEventsPage() {
     }
   }
 
-  async function remove(event: EventSummary) {
-    const confirmed = window.confirm(
-      `Delete "${event.name}"? Every booking for it is deleted too. This cannot be undone.`,
-    );
-    if (!confirmed) return;
-
-    setWorkingId(event.id);
+  async function confirmDelete(event: EventSummary) {
+    setWorking({ id: event.id, what: 'delete' });
     setError(null);
     try {
       await api.deleteEvent(event.id);
       setNotice(`Deleted "${event.name}".`);
       if (editingId === event.id) stopEditing();
-      await load();
+      setPendingDelete(null);
+      await load(true);
     } catch (caught) {
       reportFailure(caught, 'Could not delete that event.');
+      setPendingDelete(null);
     } finally {
-      setWorkingId(null);
+      setWorking(null);
     }
   }
 
-  async function addSeats(event: EventSummary) {
-    const answer = window.prompt(`How many seats should be added to "${event.name}"?`, '50');
-    if (answer === null) return;
-
-    const seats = Number.parseInt(answer, 10);
-    if (!Number.isInteger(seats) || seats < 1) {
-      setError('Enter a whole number of seats, at least 1.');
-      return;
-    }
-
-    setWorkingId(event.id);
+  async function confirmAddSeats(event: EventSummary, seats: number) {
+    setWorking({ id: event.id, what: 'seats' });
     setError(null);
     try {
       const updated = await api.addSeats(event.id, seats);
-      setNotice(`Added ${seats} seats. "${updated.name}" now has ${updated.seats_available}.`);
-      await load();
+      setNotice(
+        `Added ${seats} seats. "${updated.name}" now holds ${updated.total_seats}.`,
+      );
+      setPendingSeats(null);
+      await load(true);
     } catch (caught) {
       reportFailure(caught, 'Could not add seats.');
+      setPendingSeats(null);
     } finally {
-      setWorkingId(null);
+      setWorking(null);
     }
   }
+
+  const busyOn = (id: number, what: 'seats' | 'delete') =>
+    working?.id === id && working.what === what;
+
+  // The picker refuses past dates when creating. An event already in the
+  // past must stay editable, so the bound is not applied while editing;
+  // the server allows its unchanged date through for the same reason.
+  const earliestStart = isoToLocalInput(new Date().toISOString());
 
   return (
     <div className="space-y-6">
@@ -211,7 +226,7 @@ export default function AdminEventsPage() {
             <input
               id="event_code"
               className="field font-mono"
-              placeholder="ROCK-2030"
+              placeholder="ROCK-LIVE"
               value={form.event_code}
               onChange={(changed) => set('event_code', changed.target.value)}
               required
@@ -278,12 +293,15 @@ export default function AdminEventsPage() {
               type="datetime-local"
               className="field"
               value={form.starts_at}
+              min={editingId === null ? earliestStart : undefined}
               onChange={(changed) => set('starts_at', changed.target.value)}
               required
             />
-            {fieldErrors.starts_at && (
+            {fieldErrors.starts_at ? (
               <p className="mt-1 text-xs text-bad">{fieldErrors.starts_at}</p>
-            )}
+            ) : editingId === null ? (
+              <p className="mt-1 text-xs text-faint">Must be in the future.</p>
+            ) : null}
           </div>
 
           <div>
@@ -346,9 +364,10 @@ export default function AdminEventsPage() {
         <EmptyState title="No events yet" message="Create your first event with the form above." />
       ) : (
         <section className="card overflow-hidden">
-          <h2 className="border-b border-hairline px-5 py-4 text-lg font-semibold">
-            All events ({events.length})
-          </h2>
+          <div className="flex items-center justify-between border-b border-hairline px-5 py-4">
+            <h2 className="text-lg font-semibold">All events ({events.length})</h2>
+            {refreshing && <Spinner label="Updating" />}
+          </div>
 
           <ul className="divide-y divide-hairline">
             {events.map((event) => (
@@ -391,33 +410,78 @@ export default function AdminEventsPage() {
                 <div className="flex gap-2">
                   <button
                     type="button"
-                    onClick={() => addSeats(event)}
-                    disabled={workingId === event.id}
+                    onClick={() => setPendingSeats(event)}
+                    disabled={working?.id === event.id}
                     className="btn-ghost"
                   >
-                    Add seats
+                    {busyOn(event.id, 'seats') ? 'Adding…' : 'Add seats'}
                   </button>
                   <button
                     type="button"
                     onClick={() => startEditing(event)}
-                    disabled={workingId === event.id}
+                    disabled={working?.id === event.id}
                     className="btn-ghost"
                   >
                     Edit
                   </button>
                   <button
                     type="button"
-                    onClick={() => remove(event)}
-                    disabled={workingId === event.id}
+                    onClick={() => setPendingDelete(event)}
+                    disabled={working?.id === event.id}
                     className="btn-danger"
                   >
-                    Delete
+                    {busyOn(event.id, 'delete') ? 'Deleting…' : 'Delete'}
                   </button>
                 </div>
               </li>
             ))}
           </ul>
         </section>
+      )}
+
+      {pendingSeats && (
+        <NumberPromptDialog
+          title={`Add seats to ${pendingSeats.name}`}
+          body={
+            <>
+              It currently holds {pendingSeats.total_seats} seats, {pendingSeats.seats_available}{' '}
+              of them unsold.
+            </>
+          }
+          label="How many seats to add?"
+          initial={50}
+          min={1}
+          max={100_000}
+          confirmLabel="Add seats"
+          busyLabel="Adding&hellip;"
+          busy={busyOn(pendingSeats.id, 'seats')}
+          onConfirm={(seats) => void confirmAddSeats(pendingSeats, seats)}
+          onClose={() => setPendingSeats(null)}
+        />
+      )}
+
+      {pendingDelete && (
+        <ConfirmDialog
+          title={`Delete ${pendingDelete.name}?`}
+          body={
+            <>
+              <p>
+                This removes the event from the catalogue. It cannot be undone.
+              </p>
+              {pendingDelete.seats_booked > 0 && (
+                <p className="text-bad">
+                  {pendingDelete.seats_booked} ticket(s) are booked for this event, so the
+                  deletion will be refused. Those bookings must be cancelled first.
+                </p>
+              )}
+            </>
+          }
+          confirmLabel="Delete event"
+          busyLabel="Deleting&hellip;"
+          busy={busyOn(pendingDelete.id, 'delete')}
+          onConfirm={() => void confirmDelete(pendingDelete)}
+          onClose={() => setPendingDelete(null)}
+        />
       )}
     </div>
   );
