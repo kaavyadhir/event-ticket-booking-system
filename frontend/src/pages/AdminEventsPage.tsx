@@ -72,7 +72,7 @@ export default function AdminEventsPage() {
       category: event.category,
       starts_at: isoToLocalInput(event.starts_at),
       ticket_price: String(event.ticket_price),
-      seats_available: String(event.seats_available),
+      seats_available: String(event.total_seats),
     });
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }
@@ -108,7 +108,11 @@ export default function AdminEventsPage() {
       category: form.category,
       starts_at: localInputToIso(form.starts_at),
       ticket_price: Number(form.ticket_price),
-      seats_available: Number(form.seats_available),
+      // On create the two are the same: nothing is sold yet. On edit we send
+      // capacity, and the server recomputes availability from what is booked.
+      ...(editingId === null
+        ? { seats_available: Number(form.seats_available) }
+        : { total_seats: Number(form.seats_available) }),
     };
 
     try {
@@ -304,7 +308,7 @@ export default function AdminEventsPage() {
 
           <div>
             <label className="label" htmlFor="seats_available">
-              Seats available
+              {editingId === null ? 'Seats available' : 'Total seats (capacity)'}
             </label>
             <input
               id="seats_available"
@@ -317,9 +321,15 @@ export default function AdminEventsPage() {
               onChange={(changed) => set('seats_available', changed.target.value)}
               required
             />
-            {fieldErrors.seats_available && (
-              <p className="mt-1 text-xs text-bad">{fieldErrors.seats_available}</p>
-            )}
+            {fieldErrors.seats_available || fieldErrors.total_seats ? (
+              <p className="mt-1 text-xs text-bad">
+                {fieldErrors.seats_available ?? fieldErrors.total_seats}
+              </p>
+            ) : editingId !== null ? (
+              <p className="mt-1 text-xs text-faint">
+                Availability is recalculated from the tickets already booked.
+              </p>
+            ) : null}
           </div>
         </div>
 
@@ -370,7 +380,12 @@ export default function AdminEventsPage() {
 
                 <div className="text-right text-sm">
                   <p className="font-semibold">{formatPrice(event.ticket_price)}</p>
-                  <p className="text-faint">{event.seats_available} seats</p>
+                  <p className="text-faint">
+                    {event.seats_available} / {event.total_seats} free
+                  </p>
+                  {event.seats_booked > 0 && (
+                    <p className="text-xs text-faint">{event.seats_booked} booked</p>
+                  )}
                 </div>
 
                 <div className="flex gap-2">

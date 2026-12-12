@@ -30,7 +30,12 @@ export interface EventSummary {
   starts_at: string;
   /** In rupees. Stored as integer paise on the server. */
   ticket_price: number;
+  /** Total capacity of the event. */
+  total_seats: number;
+  /** Of that capacity, how many are still unsold. */
   seats_available: number;
+  /** Held by confirmed bookings; always total_seats - seats_available. */
+  seats_booked: number;
   is_sold_out: boolean;
   has_started: boolean;
 }
@@ -78,5 +83,7 @@ export interface EventInput {
   category: Category;
   starts_at: string;
   ticket_price: number;
-  seats_available: number;
+  seats_available?: number;
+  /** Capacity. Sent instead of seats_available when editing. */
+  total_seats?: number;
 }

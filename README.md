@@ -210,6 +210,13 @@ Each rule from the brief, and where it is enforced and tested:
 | Cancelling returns the tickets | `EventRepository.release_seats`, same transaction | `test_returns_the_tickets_to_the_pool` |
 | A booking cannot be cancelled twice | status check inside the `UPDATE` | `test_a_booking_cannot_be_cancelled_twice` |
 
+Two rules beyond the brief, added because the brief's wording leaves a hole:
+
+| Rule | Why | Tests |
+| --- | --- | --- |
+| An event with confirmed bookings cannot be deleted | the schema cascades deletes to bookings, so one click would destroy tickets people hold | `test_refuses_to_delete_an_event_that_has_confirmed_bookings` |
+| Capacity may never be set below the tickets already sold | otherwise an admin typo retrospectively oversells the event | `test_refuses_a_capacity_below_what_is_already_booked` |
+
 ---
 
 ## Testing
@@ -265,6 +272,23 @@ A read-then-write would let two simultaneous requests both see the last seat and
 both book it. Because the condition is part of the statement, the second one
 matches zero rows and is told there are not enough seats. The same trick guards
 double cancellation, where the status is part of the `UPDATE`.
+
+**Capacity and availability are separate columns.**
+`total_seats` is how big the room is; `seats_available` is how much of it is
+unsold. A single column cannot carry both, and more importantly it leaves
+nothing to check a suspicious value against - an admin typing `seats_available:
+10` into an event with 50 tickets sold would simply be believed. With both
+columns there is an invariant, `seats_available == total_seats - booked`, which
+the service enforces on every update and the schema backs with a CHECK
+constraint. It also means the interface can say "7 of 10 left" rather than just
+"7 left".
+
+**Deleting an event with confirmed bookings is refused.**
+`bookings.event_id` cascades on delete, so without a guard one admin click
+destroys every ticket sold for that event, silently and irreversibly. The
+service refuses with a 409 while any confirmed booking exists. Cancelled
+bookings do not block it, because those tickets are already released. Deletion
+still works for events nobody has booked, which is what the brief asks for.
 
 **No ORM.**
 Three tables and a handful of queries do not need SQLAlchemy, and the SQL in a

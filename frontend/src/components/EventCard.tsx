@@ -61,8 +61,8 @@ export default function EventCard({ event, onBook }: Props) {
             }`}
           >
             {event.is_sold_out
-              ? 'No seats left'
-              : `${event.seats_available} seat${event.seats_available === 1 ? '' : 's'} left`}
+              ? `Sold out \u00b7 ${event.total_seats} seats`
+              : `${event.seats_available} of ${event.total_seats} left`}
           </p>
         </div>
 
