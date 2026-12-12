@@ -4,8 +4,11 @@ This layer owns two things the repository does not: who is allowed to change
 events, and what counts as a valid event in the first place.
 """
 
+from datetime import timedelta
+
 import pytest
 
+from app.domain.clock import now_utc, to_iso
 from app.domain.errors import ConflictError, ForbiddenError, NotFoundError, ValidationError
 from app.domain.models import EventCategory, UserRole
 from app.repositories.booking_repository import BookingRepository
@@ -17,6 +20,12 @@ from app.services.event_service import EventService
 @pytest.fixture()
 def bookings(db) -> BookingRepository:
     return BookingRepository(db)
+
+
+@pytest.fixture()
+def event_repo_direct(db) -> EventRepository:
+    """The repository, for setting up states the service would not allow."""
+    return EventRepository(db)
 
 
 @pytest.fixture()
@@ -111,6 +120,17 @@ class TestCreateEvent:
     def test_rejects_invalid_details(self, events, admin, field, value):
         with pytest.raises(ValidationError):
             events.create_event(admin, **{**VALID, field: value})
+
+    def test_refuses_a_start_time_in_the_past(self, events, admin):
+        with pytest.raises(ValidationError) as caught:
+            events.create_event(admin, **{**VALID, "starts_at": "2020-03-01T18:30:00+05:30"})
+
+        assert caught.value.code == "EVENT_STARTS_IN_PAST"
+
+    def test_allows_a_start_time_just_ahead_of_now(self, events, admin):
+        soon = to_iso(now_utc() + timedelta(minutes=5))
+
+        assert events.create_event(admin, **{**VALID, "starts_at": soon}).starts_at == soon
 
     def test_allows_a_free_event(self, events, admin):
         event = events.create_event(admin, **{**VALID, "ticket_price": 0})
@@ -217,6 +237,55 @@ class TestUpdateEvent:
         for change in ({"total_seats": 200}, {"seats_available": 5}, {"total_seats": 60}):
             updated = events.update_event(admin, created.id, **change)
             assert updated.seats_available == updated.total_seats - 12
+
+    def test_refuses_to_move_an_event_into_the_past(self, events, admin):
+        created = events.create_event(admin, **VALID)
+
+        with pytest.raises(ValidationError) as caught:
+            events.update_event(admin, created.id, starts_at="2020-01-01T10:00:00Z")
+
+        assert caught.value.code == "EVENT_STARTS_IN_PAST"
+
+    def test_a_past_event_can_still_be_edited_without_touching_its_date(
+        self, events, admin, event_repo_direct
+    ):
+        # Correcting a typo on last month's event must not be blocked by the
+        # no-past-dates rule.
+        past = event_repo_direct.create(
+            event_code="OLD-01",
+            name="Last Month",
+            venue="Somewhere",
+            category=EventCategory.THEATRE,
+            starts_at="2020-01-01T10:00:00Z",
+            ticket_price_paise=1000,
+            seats_available=10,
+        )
+
+        assert events.update_event(admin, past.id, name="Last Month (corrected)").name == (
+            "Last Month (corrected)"
+        )
+
+    def test_resending_a_past_events_own_unchanged_date_is_accepted(
+        self, events, admin, event_repo_direct
+    ):
+        # The admin form posts every field, including the date it loaded.
+        # Re-sending an unchanged value is not a request to move the event.
+        past = event_repo_direct.create(
+            event_code="OLD-02",
+            name="Last Month",
+            venue="Somewhere",
+            category=EventCategory.THEATRE,
+            starts_at="2020-01-01T10:00:00Z",
+            ticket_price_paise=1000,
+            seats_available=10,
+        )
+
+        updated = events.update_event(
+            admin, past.id, name="Renamed", starts_at="2020-01-01T10:00:00Z"
+        )
+
+        assert updated.name == "Renamed"
+        assert updated.starts_at == "2020-01-01T10:00:00Z"
 
     def test_rejects_an_invalid_new_value(self, events, admin):
         created = events.create_event(admin, **VALID)
