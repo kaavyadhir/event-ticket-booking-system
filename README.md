@@ -2,10 +2,10 @@
 
 A full-stack event ticketing application, built test-first for the Incubyte TDD kata.
 
-**Live demo — [http://15.207.20.48](http://15.207.20.48)** · sign in with
+**Live demo — [http://13.207.245.160](http://13.207.245.160)** · sign in with
 `kaavya@example.com` / `Password@123`, or `admin@example.com` / `Admin@12345`
 to manage the catalogue. The interactive API docs are at
-[/docs](http://15.207.20.48/docs).
+[/docs](http://13.207.245.160/docs).
 
 > Served over plain HTTP: the instance has no domain name, so there is no
 > certificate to attach. Use the seeded accounts rather than a real password.
