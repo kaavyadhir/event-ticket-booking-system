@@ -80,8 +80,34 @@ CORS preflights at all.
 
 ## 7. Security group
 
-Inbound 80 from anywhere, 22 from your own address. Nothing else - the API
-listens on localhost only, so port 8000 never needs to be open.
+Inbound 80 and 443 from anywhere, 22 from your own address. Nothing else -
+the API listens on localhost only, so port 8000 never needs to be open.
+Port 80 has to stay open even after HTTPS is on: certbot proves control of
+the domain over it at every renewal, and nginx redirects it to 443.
+
+## 8. HTTPS
+
+`nginx.conf` here ships with `server_name _;` so it serves on any hostname,
+which is what you want before a domain exists. Set it to the real name
+first, or certbot has no server block to attach the certificate to:
+
+```bash
+sudo sed -i 's/server_name _;/server_name YOUR.DOMAIN;/' /etc/nginx/sites-available/showpass
+sudo nginx -t && sudo systemctl reload nginx
+
+sudo apt install -y certbot python3-certbot-nginx
+sudo certbot --nginx -d YOUR.DOMAIN
+```
+
+certbot rewrites this file in place - adds the 443 block, the certificate
+paths and the redirect - so edit the live file rather than recopying this
+one over it afterwards. `sudo certbot renew --dry-run` proves renewal works
+while you are still watching; the certificate lasts 90 days and the timer
+renews at 60.
+
+An Elastic IP is worth attaching before any of this. Without one the public
+address changes when the instance stops, which breaks both the DNS record
+and every link that points at it.
 
 ## Checks when something is wrong
 
@@ -95,6 +121,6 @@ listens on localhost only, so port 8000 never needs to be open.
 
 ## A note on HTTPS
 
-Over plain HTTP the access token travels in clear text. For anything beyond
-a demo, put a certificate in front - `sudo certbot --nginx` with a real
-domain is the short path.
+Over plain HTTP the access token travels in clear text, which is why step 8
+is not optional for anything public. The deployment this repository
+describes runs with a Let's Encrypt certificate.

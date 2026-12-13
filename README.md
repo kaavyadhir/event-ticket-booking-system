@@ -2,13 +2,15 @@
 
 A full-stack event ticketing application, built test-first for the Incubyte TDD kata.
 
-**Live demo — [http://13.207.245.160](http://13.207.245.160)** · sign in with
-`kaavya@example.com` / `Password@123`, or `admin@example.com` / `Admin@12345`
-to manage the catalogue. The interactive API docs are at
-[/docs](http://13.207.245.160/docs).
+**Live demo — [https://showpass-kaavya.duckdns.org](https://showpass-kaavya.duckdns.org)** ·
+sign in with `kaavya@example.com` / `Password@123`, or `admin@example.com` /
+`Admin@12345` to manage the catalogue. The interactive API documentation is at
+[/docs](https://showpass-kaavya.duckdns.org/docs).
 
-> Served over plain HTTP: the instance has no domain name, so there is no
-> certificate to attach. Use the seeded accounts rather than a real password.
+> Running on an AWS EC2 instance behind nginx, with a Let's Encrypt certificate
+> and an Elastic IP so the address survives a restart. The seeded accounts above
+> are public on purpose — please do not register with a password you use
+> elsewhere.
 
 Browse upcoming events, search them by name, venue, category, date or price, book
 tickets, and cancel before the event starts. Administrators manage the catalogue
