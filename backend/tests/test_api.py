@@ -154,6 +154,33 @@ class TestRegistration:
         assert response.status_code == 422
         assert response.json()["error"]["code"] == "VALIDATION_ERROR"
 
+    def test_explains_a_short_password_in_plain_english(self, client):
+        # Pydantic's own wording is "String should have at least 8
+        # characters", which is not something to show a person signing up.
+        response = client.post(
+            "/api/auth/register",
+            json={"email": "a@example.com", "password": "short", "full_name": "A"},
+        )
+        body = response.json()["error"]
+
+        assert body["message"] == "Password must be at least 8 characters long."
+        assert body["details"] == [
+            {"field": "password", "message": "Password must be at least 8 characters long."}
+        ]
+
+    def test_summarises_when_several_fields_are_wrong(self, client):
+        response = client.post(
+            "/api/auth/register", json={"password": "short"}
+        )
+        body = response.json()["error"]
+
+        assert body["message"] == "Please check the highlighted fields."
+        assert {issue["field"] for issue in body["details"]} == {
+            "email",
+            "full_name",
+            "password",
+        }
+
     def test_cannot_make_yourself_an_admin(self, client):
         # "role" is not part of the request model, so it is rejected outright
         # rather than quietly ignored.

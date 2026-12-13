@@ -15,6 +15,7 @@ from fastapi.responses import JSONResponse, RedirectResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app.api.routes import auth, bookings, events
+from app.api.validation_messages import humanise, summarise
 from app.config import get_settings
 from app.database import connect, initialise_schema
 from app.domain.errors import AppError
@@ -110,21 +111,16 @@ def _register_error_handlers(app: FastAPI) -> None:
     async def handle_request_validation(
         _: Request, exc: RequestValidationError
     ) -> JSONResponse:
-        # Pydantic rejected the request shape. Reshape its report into the
-        # same {field, message} form the service layer produces.
-        details = [
-            {
-                "field": ".".join(str(part) for part in error["loc"][1:]) or "body",
-                "message": error["msg"],
-            }
-            for error in exc.errors()
-        ]
+        # Pydantic rejected the request shape. Its own wording is written for
+        # developers, so each error is rewritten as a sentence naming the
+        # field, in the same {field, message} form the service layer produces.
+        details = [humanise(error) for error in exc.errors()]
         return JSONResponse(
             status_code=422,
             content={
                 "error": {
                     "code": "VALIDATION_ERROR",
-                    "message": "Request validation failed.",
+                    "message": summarise(details),
                     "details": details,
                 }
             },
