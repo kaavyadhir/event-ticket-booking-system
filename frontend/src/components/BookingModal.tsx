@@ -14,6 +14,9 @@ interface Props {
 
 export default function BookingModal({ event, busy, error, onConfirm, onClose }: Props) {
   const [tickets, setTickets] = useState(1);
+  // Explains the clamp when someone types a number we cannot honour;
+  // silently changing their input under them is worse than saying why.
+  const [note, setNote] = useState<string | null>(null);
   const dialogRef = useRef<HTMLDivElement>(null);
 
   const maximum = Math.max(1, event.seats_available);
@@ -29,6 +32,7 @@ export default function BookingModal({ event, busy, error, onConfirm, onClose }:
   }, [onClose]);
 
   function change(delta: number) {
+    setNote(null);
     setTickets((current) => Math.min(maximum, Math.max(1, current + delta)));
   }
 
@@ -85,7 +89,19 @@ export default function BookingModal({ event, busy, error, onConfirm, onClose }:
               disabled={busy}
               onChange={(changeEvent) => {
                 const next = Number.parseInt(changeEvent.target.value, 10);
-                if (Number.isNaN(next)) return;
+                if (Number.isNaN(next)) {
+                  setNote('Enter a whole number of tickets.');
+                  return;
+                }
+                if (next > maximum) {
+                  setNote(
+                    `Only ${maximum} seat${maximum === 1 ? '' : 's'} left, so ${maximum} is the most you can book.`,
+                  );
+                } else if (next < 1) {
+                  setNote('You need at least one ticket.');
+                } else {
+                  setNote(null);
+                }
                 setTickets(Math.min(maximum, Math.max(1, next)));
               }}
               className="field h-11 text-center text-lg font-semibold"
@@ -102,8 +118,9 @@ export default function BookingModal({ event, busy, error, onConfirm, onClose }:
             </button>
           </div>
 
-          <p className="mt-2 text-xs text-faint">
-            {event.seats_available} seat{event.seats_available === 1 ? '' : 's'} available
+          <p className={`mt-2 text-xs ${note ? 'text-accent' : 'text-faint'}`} aria-live="polite">
+            {note ??
+              `${event.seats_available} seat${event.seats_available === 1 ? '' : 's'} available`}
           </p>
         </div>
 

@@ -74,10 +74,12 @@ async function request<T>(
       body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
     });
   } catch {
+    // Shown to whoever is using the app, so it says what happened and what
+    // to do - not how the developer should debug it.
     throw new ApiError(
       0,
       'NETWORK_ERROR',
-      'Could not reach the server. Is the backend running on port 8000?',
+      'We could not reach the server. Check your connection and try again.',
     );
   }
 

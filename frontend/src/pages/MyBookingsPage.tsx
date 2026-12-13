@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 
-import { Alert, EmptyState, PageLoader } from '../components/ui';
+import { ConfirmDialog } from '../components/Dialog';
+import { Alert, EmptyState, PageLoader, Spinner } from '../components/ui';
 import { api, ApiError } from '../lib/api';
 import { formatDateTime, formatMoney } from '../lib/format';
 import type { Booking } from '../types';
@@ -9,12 +10,16 @@ import type { Booking } from '../types';
 export default function MyBookingsPage() {
   const [bookings, setBookings] = useState<Booking[]>([]);
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [cancelling, setCancelling] = useState<number | null>(null);
+  const [pendingCancel, setPendingCancel] = useState<Booking | null>(null);
 
-  const load = useCallback(async () => {
-    setLoading(true);
+  /** `quiet` refreshes without replacing the page with a spinner. */
+  const load = useCallback(async (quiet = false) => {
+    if (quiet) setRefreshing(true);
+    else setLoading(true);
     setError(null);
     try {
       setBookings(await api.myBookings());
@@ -22,6 +27,7 @@ export default function MyBookingsPage() {
       setError(caught instanceof ApiError ? caught.message : 'Could not load your bookings.');
     } finally {
       setLoading(false);
+      setRefreshing(false);
     }
   }, []);
 
@@ -30,12 +36,6 @@ export default function MyBookingsPage() {
   }, [load]);
 
   async function cancel(booking: Booking) {
-    const confirmed = window.confirm(
-      `Cancel ${booking.tickets} ticket${booking.tickets === 1 ? '' : 's'} for ${booking.event.name}? ` +
-        'The seats go back on sale immediately.',
-    );
-    if (!confirmed) return;
-
     setCancelling(booking.id);
     setError(null);
     setNotice(null);
@@ -43,10 +43,12 @@ export default function MyBookingsPage() {
     try {
       await api.cancelBooking(booking.id);
       setNotice(`Cancelled your booking for ${booking.event.name}.`);
-      await load();
+      setPendingCancel(null);
+      await load(true);
     } catch (caught) {
       setError(caught instanceof ApiError ? caught.message : 'Could not cancel that booking.');
-      void load();
+      setPendingCancel(null);
+      void load(true);
     } finally {
       setCancelling(null);
     }
@@ -56,11 +58,14 @@ export default function MyBookingsPage() {
 
   return (
     <div className="space-y-6">
-      <header>
-        <h1 className="text-3xl font-bold">My bookings</h1>
-        <p className="mt-1 text-sm text-muted">
-          Everything you have booked, newest first. Cancelled bookings stay here as a record.
-        </p>
+      <header className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 className="text-3xl font-bold">My bookings</h1>
+          <p className="mt-1 text-sm text-muted">
+            Everything you have booked, newest first. Cancelled bookings stay here as a record.
+          </p>
+        </div>
+        {refreshing && <Spinner label="Updating" />}
       </header>
 
       {notice && (
@@ -146,6 +151,30 @@ export default function MyBookingsPage() {
             );
           })}
         </ul>
+      )}
+
+      {pendingCancel && (
+        <ConfirmDialog
+          title="Cancel this booking?"
+          body={
+            <>
+              <p>
+                {pendingCancel.tickets} ticket{pendingCancel.tickets === 1 ? '' : 's'} for{' '}
+                <span className="text-ink">{pendingCancel.event.name}</span>, worth{' '}
+                {formatMoney(pendingCancel.total_price)}.
+              </p>
+              <p>
+                The seats go back on sale straight away, and the booking cannot be
+                reinstated &mdash; you would have to book again.
+              </p>
+            </>
+          }
+          confirmLabel="Cancel booking"
+          busyLabel="Cancelling&hellip;"
+          busy={cancelling === pendingCancel.id}
+          onConfirm={() => void cancel(pendingCancel)}
+          onClose={() => setPendingCancel(null)}
+        />
       )}
     </div>
   );
