@@ -373,15 +373,27 @@ Deliberate, and worth naming rather than discovering:
 
 ## Screenshots
 
-> Add your own screenshots to `docs/screenshots/` and link them here.
+### Browsing events
 
-| Screen | Image |
-| --- | --- |
-| Events dashboard | `docs/screenshots/events.png` |
-| Search and filters | `docs/screenshots/search.png` |
-| Booking dialog | `docs/screenshots/booking.png` |
-| My bookings | `docs/screenshots/bookings.png` |
-| Admin management | `docs/screenshots/admin.png` |
+Cards carry the venue, start time with a countdown, price and remaining
+capacity. A sold-out event shows its Book button disabled rather than hiding
+it.
+
+![The events dashboard](docs/screenshots/search_events.png)
+
+### My bookings
+
+Cancelled bookings stay as a record rather than disappearing, and the Cancel
+button is absent when the server says the booking can no longer be cancelled.
+
+![My bookings, showing a confirmed and a cancelled booking](docs/screenshots/bookings.png)
+
+### Managing the catalogue
+
+Administrators create, edit and delete events and top up capacity. The start
+date cannot be set in the past.
+
+![The admin event management screen](docs/screenshots/manage_admin.png)
 
 ---
 
