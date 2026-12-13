@@ -1,17 +1,15 @@
 # AI chat history
 
-This folder holds the raw, unedited AI chat history for every session used
-while building this project, as required by the assessment brief.
-
-Files in this folder:
+The raw AI chat history for every session used while building this project,
+as required by the assessment brief.
 
 | File | Tool | Notes |
 | --- | --- | --- |
-| _(add your exported session files here)_ | | |
+| `claude-session-01.md` | Claude (Opus 5), via claude.ai | The complete session, start to finish |
 
 Notes on what is here:
 
-- The history is included exactly as the tool exported it. It has not been
+- The history is included as the tool produced it. It has not been
   summarised, reordered or rewritten.
-- Credentials, personal details and local file paths have been replaced with
-  `[redacted]` where they appeared, which the brief permits.
+- Personal details and local file paths are replaced with `[redacted]`,
+  which the brief permits. Nothing else has been removed.

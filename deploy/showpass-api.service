@@ -1,0 +1,47 @@
+# systemd unit for the API.
+#
+#   sudo cp deploy/showpass-api.service /etc/systemd/system/
+#   sudo systemctl daemon-reload
+#   sudo systemctl enable --now showpass-api
+#   sudo journalctl -u showpass-api -f
+#
+# Adjust User and the paths to match where you cloned the repository.
+
+[Unit]
+Description=Showpass API (Event Ticket Booking System)
+After=network.target
+
+[Service]
+Type=simple
+User=ubuntu
+WorkingDirectory=/home/ubuntu/event-ticket-booking-system/backend
+
+# Non-secret configuration.
+Environment="ENVIRONMENT=production"
+Environment="DATABASE_PATH=/var/lib/showpass/app.db"
+
+# The signing secret lives in a file readable only by root, so it is not
+# visible in `systemctl cat` or in the repository:
+#
+#   sudo mkdir -p /etc/showpass
+#   printf 'JWT_SECRET=%s\n' "$(python3 -c 'import secrets; print(secrets.token_urlsafe(48))')" \
+#     | sudo tee /etc/showpass/api.env > /dev/null
+#   sudo chmod 600 /etc/showpass/api.env
+#
+# Add CORS_ORIGIN to that file too if the frontend is served from a
+# different origin. With the nginx config in this folder it is not needed:
+# the browser only ever talks to one origin.
+EnvironmentFile=/etc/showpass/api.env
+
+# Bound to localhost on purpose: nginx is the only thing that should reach
+# it, so the API is never exposed directly even if a port is left open.
+ExecStart=/home/ubuntu/event-ticket-booking-system/backend/.venv/bin/uvicorn \
+    app.main:app --host 127.0.0.1 --port 8000
+
+# One worker. SQLite serialises writes, so more workers buy nothing and
+# invite lock contention.
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
